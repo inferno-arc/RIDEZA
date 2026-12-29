@@ -1,32 +1,16 @@
 {
   "name": "RIDEZA – Your City. Your Ride.",
   "short_name": "RIDEZA",
-  "start_url": "https://inferno-arc.github.io/RIDEZA/",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#5b3df5",
   "theme_color": "#5b3df5",
   "icons": [
-  {
-    "src": "./RIDEZA_icon_any_512.png",
-    "sizes": "512x512",
-    "type": "image/png",
-    "purpose": "any"
-  },
-  {
-    "src": "./RIDEZA_icon_maskable_512.png",
-    "sizes": "512x512",
-    "type": "image/png",
-    "purpose": "maskable"
-  }
-],
-  "description": "Local rides made simple. Book bikes, autos and cars with RIDEZA. Enjoy convenient and reliable local transportation.",
-  "id": "https://inferno-arc.github.io/RIDEZA/",
-  "dir": "ltr",
-  "lang": "en",
-  "categories": [
-    "navigation",
-    "travel"
+    { "src": "./user-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./user-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./user-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./user-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
