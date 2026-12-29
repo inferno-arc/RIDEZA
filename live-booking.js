@@ -6,7 +6,8 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
-  signOut
+  signOut,
+  deleteUser
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
   getFirestore,
@@ -15,6 +16,7 @@ import {
   where,
   doc,
   getDoc,
+  deleteDoc,
   writeBatch,
   updateDoc,
   setDoc,
@@ -36,16 +38,42 @@ const app = initializeApp({
 const auth = getAuth(app), db = getFirestore(app);
 const OPEN = ["Searching", "Rider assigned", "Ride started"];
 let list = [], view = null, last = "", shown = "", otp = "", otpId = "";
-let stopBookings = null, stopOtp = null, stopMsgs = null, busy = false;
-let msgs = [], latest = 0, coupons = [], verifiedPhone = "";
+let stopBookings = null, stopOtp = null, stopMsgs = null, stopSettings = null, busy = false;
+let msgs = [], latest = 0, coupons = [], verifiedPhone = "", riderMarker = null;
 
-/* Make secondary buttons clearly visible in dark mode + star button row */
+/* Extra Telugu translations for live screens */
+if (typeof TE === "object") {
+  Object.assign(TE, {
+    "View ride": "రైడ్ చూడండి",
+    "Searching for a rider...": "రైడర్ కోసం వెతుకుతున్నాము...",
+    "Rider accepted your ride": "రైడర్ మీ రైడ్‌ను అంగీకరించారు",
+    "Ride in progress": "ప్రయాణం జరుగుతోంది",
+    "No rider accepted": "ఏ రైడర్ అంగీకరించలేదు",
+    "Call rider": "రైడర్‌కు కాల్ చేయండి",
+    "Cancel booking": "బుకింగ్ రద్దు చేయండి",
+    "Receipt": "రసీదు",
+    "Share receipt": "రసీదు షేర్ చేయండి",
+    "Try again": "మళ్ళీ ప్రయత్నించండి",
+    "My Rating": "నా రేటింగ్",
+    "My Rewards": "నా రివార్డ్స్",
+    "Notifications": "నోటిఫికేషన్లు",
+    "Ride here": "ఇక్కడికి రైడ్",
+    "Remove": "తొలగించు",
+    "Pay via UPI": "UPI ద్వారా చెల్లించండి",
+    "Copy UPI ID": "UPI ID కాపీ చేయండి",
+    "Continue with Google": "Google తో కొనసాగండి"
+  });
+}
+
+/* Styles for dark-mode buttons, star row & live rider marker */
 document.head.insertAdjacentHTML("beforeend", `<style>
 body.dark .btn-light{background:#26283d;color:#f2f2f8}
 .rate-row{display:flex;gap:6px;margin-top:10px}
 .rate-row .btn{margin-top:0;padding:12px 0;font-size:14px;flex:1}
-.btn-row{display:flex;gap:8px;margin-top:8px}
-.btn-row .btn{margin-top:0}
+.btn-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.btn-row .btn{margin-top:0;flex:1;min-width:110px}
+.rz-rider-pin{width:40px;height:40px;border-radius:50%;background:#5b3df5;border:3px solid #fff;
+  display:grid;place-items:center;font-size:21px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 </style>`);
 
 const age = (b) => Date.now() - (b.createdAt?.toMillis() ?? Date.now());
@@ -59,6 +87,41 @@ const cleanPhone = (v) => {
   return /^[6-9]\d{9}$/.test(d) ? d : "";
 };
 const isRealUser = (u) => !!(u && !u.isAnonymous);
+
+/* ===== Live Rider Marker on Leaflet Map ===== */
+function updateRiderMarker(b) {
+  if (typeof map === "undefined" || !map || !window.L) return;
+  if (!b || !b.riderLoc || !["Rider assigned", "Ride started"].includes(b.status)) {
+    if (riderMarker) { map.removeLayer(riderMarker); riderMarker = null; }
+    return;
+  }
+  const ico = { Bike: "🏍️", Auto: "🛺", Car: "🚕" }[b.vehicle] || "🏍️";
+  const ll = [b.riderLoc.lat, b.riderLoc.lng];
+  if (!riderMarker) {
+    riderMarker = L.marker(ll, {
+      icon: L.divIcon({ className: "", html: `<div class="rz-rider-pin">${ico}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] })
+    }).addTo(map);
+  } else {
+    riderMarker.setLatLng(ll);
+  }
+  const target = b.status === "Ride started" ? b.dropPoint : b.pickupPoint;
+  if (target?.lat != null && target?.lng != null) {
+    try { map.fitBounds([ll, [target.lat, target.lng]], { padding: [50, 50], maxZoom: 16 }); } catch {}
+  }
+}
+
+/* ===== Dynamic Fares from Admin settings/app ===== */
+function applyRemoteFares(s) {
+  if (!s?.fares || typeof VEHICLES === "undefined") return;
+  VEHICLES.forEach(v => {
+    const f = s.fares[v.id];
+    if (!f) return;
+    if (Number(f.base) >= 0) v.base = Number(f.base);
+    if (Number(f.perKm) >= 0) v.perKm = Number(f.perKm);
+    if (Number(f.min) >= 0) v.min = Number(f.min);
+  });
+  update();
+}
 
 /* ===== Google Sign-In + Mobile Number Gate ===== */
 function friendlyAuthError(e) {
@@ -83,10 +146,7 @@ function renderLoginBox(html) {
   }
   box.innerHTML = `<span class="brand-mark">R</span>${html}`;
 }
-
-function closeLogin() {
-  $("#login")?.remove();
-}
+function closeLogin() { $("#login")?.remove(); }
 
 function showGoogleLogin(err = "") {
   const gIcon = `<svg width="20" height="20" viewBox="0 0 24 24" style="vertical-align:middle;margin-right:8px"><path fill="#4285F4" d="M22.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h5.9a5.04 5.04 0 01-2.18 3.31v2.75h3.53c2.07-1.9 3.25-4.7 3.25-8.09z"/><path fill="#34A853" d="M12 23c2.95 0 5.42-.98 7.23-2.64l-3.53-2.75c-.98.66-2.23 1.05-3.7 1.05-2.85 0-5.26-1.92-6.12-4.5H2.23v2.84A11 11 0 0012 23z"/><path fill="#FBBC05" d="M5.88 14.16a6.6 6.6 0 010-4.32V7H2.23a11 11 0 000 10l3.65-2.84z"/><path fill="#EA4335" d="M12 5.34c1.6 0 3.04.55 4.18 1.63l3.13-3.13C17.42 2.09 14.95 1 12 1A11 11 0 002.23 7l3.65 2.84c.86-2.58 3.27-4.5 6.12-4.5z"/></svg>`;
@@ -125,9 +185,7 @@ ACTIONS.rzGoogleLogin = async () => {
   } catch (e) {
     if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
       try { return await signInWithRedirect(auth, provider); }
-      catch (err) {
-        if (errEl) errEl.textContent = friendlyAuthError(err);
-      }
+      catch (err) { if (errEl) errEl.textContent = friendlyAuthError(err); }
     } else {
       if (errEl) errEl.textContent = friendlyAuthError(e);
     }
@@ -152,11 +210,7 @@ window.addEventListener("submit", async (e) => {
   errEl.textContent = "";
   try {
     const p = store.get("profile", {});
-    await setDoc(doc(db, "customers", u.uid), {
-      name,
-      phone: "+91" + phone,
-      email: u.email || ""
-    }, { merge: true });
+    await setDoc(doc(db, "customers", u.uid), { name, phone: "+91" + phone, email: u.email || "" }, { merge: true });
     verifiedPhone = phone;
     store.set("profile", { ...p, uid: u.uid, name, phone });
     renderProfile();
@@ -170,14 +224,40 @@ window.addEventListener("submit", async (e) => {
   }
 }, true);
 
-ACTIONS.doLogout = async () => {
-  closeModal();
+function clearListeners() {
   stopBookings?.(); stopBookings = null;
   stopOtp?.(); stopOtp = null; otpId = ""; otp = "";
   stopMsgs?.(); stopMsgs = null;
+  stopSettings?.(); stopSettings = null;
+  updateRiderMarker(null);
+}
+
+ACTIONS.doLogout = async () => {
+  closeModal();
+  clearListeners();
   verifiedPhone = "";
   await signOut(auth).catch(fail);
   toast("Logged out");
+};
+
+/* ===== Real Delete Account ===== */
+ACTIONS.wipe = async () => {
+  const u = auth.currentUser;
+  if (!isRealUser(u)) { store.clear(); location.reload(); return; }
+  if (active()) return toast("Cancel or finish your active ride first");
+  try {
+    await deleteDoc(doc(db, "customers", u.uid));
+    await deleteUser(u);
+    store.clear();
+    location.reload();
+  } catch (e) {
+    closeModal();
+    if (e.code === "auth/requires-recent-login") {
+      toast("For safety, log out and log in again, then delete account.");
+    } else {
+      fail(e);
+    }
+  }
 };
 
 /* ===== Saved Places (Home, Work + all ♡ saved destinations) ===== */
@@ -223,8 +303,7 @@ ACTIONS.goFav = (i) => {
   setPlace("drop", { name: f.name || f.label, lat: f.lat, lng: f.lng });
 };
 ACTIONS.delFav = (i) => {
-  const favs = store.get("favs", []).filter((_, idx) => idx !== Number(i));
-  store.set("favs", favs);
+  store.set("favs", store.get("favs", []).filter((_, idx) => idx !== Number(i)));
   renderPlaces();
   showSavedPlaces();
   toast("Removed");
@@ -257,8 +336,7 @@ function buildRatingPage() {
 
   let html = "";
   if (unrated.length) {
-    html += `<div class="section-head"><h3>Pending ratings (${unrated.length})</h3></div>` +
-      unrated.map(rateCardHtml).join("");
+    html += `<div class="section-head"><h3>Pending ratings (${unrated.length})</h3></div>` + unrated.map(rateCardHtml).join("");
   }
   if (rated.length) {
     html += card("Average rating you gave", `★ ${avg} from ${rated.length} completed ride${rated.length === 1 ? "" : "s"}`) +
@@ -273,6 +351,67 @@ function buildRatingPage() {
   }
   return html;
 }
+
+/* ===== Ride Receipt + Share ===== */
+function receiptText(b) {
+  return [
+    "RIDEZA Ride Receipt",
+    "Booking ID: " + b.id,
+    "Date: " + (fmtWhen(b.completedAt || b.createdAt) || "—"),
+    "Status: " + b.status,
+    "Vehicle: " + (b.vehicle || "—"),
+    "Pickup: " + (b.pickup || "—"),
+    "Drop: " + (b.drop || "—"),
+    "Distance: " + (b.km ?? "—") + " km",
+    b.couponCode ? `Coupon: ${b.couponCode} (-₹${b.discount || 0})` : "",
+    "Total Fare: ₹" + (b.fare ?? 0),
+    "Payment: " + (b.payment || "Cash"),
+    b.driverName ? "Rider: " + b.driverName + (b.vehicleNumber ? " (" + b.vehicleNumber + ")" : "") : ""
+  ].filter(Boolean).join("\n");
+}
+
+ACTIONS.viewReceipt = (id) => {
+  const b = list.find(x => x.id === id);
+  if (!b) return;
+  openPage("Ride Receipt",
+    `<div class="card">
+      <span class="badge">${esc(b.status)}</span>
+      ${row("Booking ID", esc(b.id.slice(0, 10)))}
+      ${row("Date", esc(fmtWhen(b.completedAt || b.createdAt) || "—"))}
+      ${row("Vehicle", esc(b.vehicle || "—"))}
+      ${row("Pickup", esc(b.pickup || "—"))}
+      ${row("Drop", esc(b.drop || "—"))}
+      ${row("Distance", esc(b.km ?? "—") + " km")}
+      ${b.originalFare && b.discount ? row("Original fare", "₹" + b.originalFare) : ""}
+      ${b.couponCode ? row("Coupon (" + esc(b.couponCode) + ")", "-₹" + (b.discount || 0)) : ""}
+      ${row("Total Fare", "₹" + b.fare)}
+      ${row("Payment", esc(b.payment || "Cash"))}
+      ${b.driverName ? row("Rider", esc(b.driverName)) : ""}
+      ${b.vehicleNumber ? row("Vehicle No.", esc(b.vehicleNumber)) : ""}
+      ${b.rating ? row("Your rating", "★".repeat(Number(b.rating))) : ""}
+    </div>` +
+    btn("Share receipt", "shareReceipt", "btn-primary", id) +
+    btn("Close", "currentRide", "btn-light")
+  );
+};
+ACTIONS.shareReceipt = (id) => {
+  const b = list.find(x => x.id === id);
+  if (b) share(receiptText(b));
+};
+
+/* ===== Try Again / Switch Vehicle when no rider accepts ===== */
+ACTIONS.tryAgain = (arg) => {
+  const [id, vehName] = arg.split(":");
+  const b = list.find(x => x.id === id);
+  if (!b || !b.pickupPoint || !b.dropPoint) return;
+  state.pickup = { name: b.pickup, lat: b.pickupPoint.lat, lng: b.pickupPoint.lng };
+  state.drop = { name: b.drop, lat: b.dropPoint.lat, lng: b.dropPoint.lng };
+  $("#pickup-label").textContent = b.pickup;
+  $("#drop-label").textContent = b.drop;
+  state.vehicle = VEHICLES.find(v => v.name === (vehName || b.vehicle)) || VEHICLES[0];
+  updateRoute();
+  setTimeout(() => { if (state.route && state.vehicle) showFlow("confirm"); }, 600);
+};
 
 /* ===== Live ride card on the home page ===== */
 const live = document.createElement("div");
@@ -290,18 +429,28 @@ function distance(b) {
 
 function home() {
   const b = active() || (list[0] && label(list[0]) === "Not accepted" && age(list[0]) < 900000 ? list[0] : null);
+  updateRiderMarker(active());
   let html = "";
   if (b) {
+    const st = label(b);
     const title = {
       "Searching": "Searching for a rider...",
       "Rider assigned": "Rider accepted your ride",
       "Ride started": "Ride in progress",
       "Not accepted": "No rider accepted"
-    }[label(b)];
-    const who = b.driverName && label(b) !== "Not accepted"
+    }[st];
+    const who = b.driverName && st !== "Not accepted"
       ? esc(b.driverName) + " · " + esc(b.vehicleNumber || b.vehicle) + "<br>" : "";
-    html = card(title, who + (distance(b) || esc(b.drop))) +
-      (label(b) === "Not accepted" ? "" : btn("View ride", "currentRide"));
+    if (st === "Not accepted") {
+      const alt = b.vehicle === "Bike" ? "Auto" : "Bike";
+      html = card(title, "No " + esc(b.vehicle) + " rider accepted within 10 minutes.") +
+        `<div class="btn-row">
+          ${btn("Try again", "tryAgain", "btn-primary", b.id + ":" + b.vehicle)}
+          ${btn("Try " + alt, "tryAgain", "btn-light", b.id + ":" + alt)}
+        </div>`;
+    } else {
+      html = card(title, who + (distance(b) || esc(b.drop))) + btn("View ride", "currentRide");
+    }
   }
   if (html !== shown) live.innerHTML = shown = html;
 }
@@ -331,11 +480,16 @@ function upiPayBox(b) {
 function details(b) {
   let html = distance(b) ? card(distance(b), "Straight-line distance") : "";
   html += info(b);
+  if (b.passengerName) html += card("Passenger", esc(b.passengerName));
   if (b.status === "Rider assigned") html += card("Pickup OTP: " + (otp || "..."), "Tell this to your rider only after you meet.");
   if (b.driverPhone && OPEN.includes(b.status))
     html += card(esc(b.driverName || "Your rider"), esc((b.vehicleName || "") + " " + (b.vehicleNumber || "")) + "<br>" + esc(b.driverPhone)) +
       `<a class="btn btn-primary" href="tel:${esc(b.driverPhone)}">Call rider</a>`;
   html += upiPayBox(b);
+  if (b.status === "Cancelled" && b.cancelledBy === "rider") {
+    html += card("Cancelled by rider", esc(b.cancelReason || "Please book again."));
+  }
+  if (b.status === "Completed") html += btn("Receipt", "viewReceipt", "btn-light", b.id);
   if (["Searching", "Rider assigned"].includes(label(b))) html += btn("Cancel booking", "cancelLive", "btn-light");
   return html;
 }
@@ -354,7 +508,8 @@ function draw() {
   if (view === "booking" && list[0]) openPage("Your ride", details(b || list[0]));
   if (view === "rides")
     openPage("My Rides", (b ? btn("View current ride", "currentRide") : "") +
-      (list.map(info).join("") || empty("🧾", "No rides", "Your bookings will appear here.")));
+      (list.map(r => info(r) + (r.status === "Completed" ? btn("Receipt", "viewReceipt", "btn-light", r.id) : "")).join("")
+        || empty("🧾", "No rides", "Your bookings will appear here.")));
   if (view === "rating") {
     openPage("My Rating", buildRatingPage());
     return;
@@ -381,6 +536,11 @@ function startListeners(u) {
     latest = msgs[0]?.createdAt?.seconds || 0;
     paintDot();
   }, fail);
+
+  stopSettings?.();
+  stopSettings = onSnapshot(doc(db, "settings", "app"), (s) => {
+    if (s.exists()) applyRemoteFares(s.data());
+  }, () => {});
 }
 
 async function book() {
@@ -398,24 +558,48 @@ async function book() {
       const a = place(state.pickup), b = place(state.drop);
       const ref = doc(collection(db, "bookings")), uid = u.uid;
       const payMode = document.querySelector('input[name="payment"]:checked')?.value === "upi" ? "UPI" : "Cash";
-      const batch = writeBatch(db);
-      batch.set(ref, {
+      const origFare = Math.max(state.vehicle.min, Math.round(state.vehicle.base + state.vehicle.perKm * state.route.km));
+      const validCoupon = state.coupon && state.coupon.until > Date.now() && state.coupon.id ? state.coupon : null;
+      const discount = validCoupon ? Math.min(origFare, Number(validCoupon.off || 0)) : 0;
+      const finalFare = Math.max(0, origFare - discount);
+      const riderContactName = state.passenger?.name || me.name || u.displayName || "Customer";
+      const riderContactPhone = state.passenger?.phone || phone10;
+
+      const bookingDoc = {
         customerId: uid, driverId: null, status: "Searching",
         vehicle: state.vehicle.name, pickup: a.name, drop: b.name,
         pickupPoint: a, dropPoint: b, km: Number(state.route.km.toFixed(1)),
-        fare: fare(state.vehicle), payment: payMode, createdAt: serverTimestamp()
-      });
+        fare: finalFare, originalFare: origFare, discount, payment: payMode, createdAt: serverTimestamp()
+      };
+      if (validCoupon) bookingDoc.couponCode = validCoupon.code;
+      if (state.passenger?.name) bookingDoc.passengerName = state.passenger.name;
+
+      const batch = writeBatch(db);
+      batch.set(ref, bookingDoc);
       batch.set(doc(db, "bookingOtp", ref.id), { customerId: uid, otp: String(Math.floor(1000 + Math.random() * 9000)) });
       batch.set(doc(db, "bookingContact", ref.id), {
         customerId: uid,
-        name: me.name || u.displayName || "Customer",
-        phone: phone10
+        name: riderContactName,
+        phone: riderContactPhone
       });
+      if (validCoupon) {
+        batch.set(doc(db, "couponRedemptions", validCoupon.id + "_" + uid), {
+          couponId: validCoupon.id,
+          code: validCoupon.code,
+          customerId: uid,
+          bookingId: ref.id,
+          usedAt: serverTimestamp()
+        });
+      }
       view = "booking";
       await batch.commit();
+      if (validCoupon) { state.coupon = null; update(); }
+      if (state.passenger && typeof setPassenger === "function") setPassenger(null);
     }
     show("booking");
-  } catch (e) { toast("Booking failed: " + e.code); }
+  } catch (e) {
+    toast("Booking failed: " + (e.code === "permission-denied" ? "Coupon already used or invalid" : e.code));
+  }
   busy = false;
 }
 
@@ -440,12 +624,8 @@ ACTIONS.rateRide = (arg) => {
 
 ACTIONS.currentRide = () => show("booking");
 ACTIONS.copyUpi = async (upi) => {
-  try {
-    await navigator.clipboard.writeText(upi);
-    toast("UPI ID copied");
-  } catch {
-    toast("UPI ID: " + upi);
-  }
+  try { await navigator.clipboard.writeText(upi); toast("UPI ID copied"); }
+  catch { toast("UPI ID: " + upi); }
 };
 
 const oldFlow = ACTIONS.flow;
@@ -458,6 +638,8 @@ showPage = (name) => {
   if (name === "places") return showSavedPlaces();
   if (name === "logout") return modal(`<h3>Logout</h3><p>Do you want to logout?</p>
     ${btn("Logout", "doLogout", "btn-danger")}${btn("Cancel", "closeModal", "btn-light")}`);
+  if (name === "delete") return modal(`<h3>Delete Account?</h3><p>This permanently deletes your RIDEZA profile, login, and saved places from this phone.</p>
+    ${btn("Delete my account", "wipe", "btn-danger")}${btn("Keep my account", "closeModal", "btn-light")}`);
   oldPage(name);
 };
 
@@ -498,28 +680,32 @@ function showNotes() {
   paintDot();
 }
 
+/* Single-use coupons: filters out already-used coupon IDs */
 async function showRewards() {
   openPage("My Rewards", '<div class="loader"></div>');
   try {
     const u = auth.currentUser;
     if (!isRealUser(u)) return showGoogleLogin();
     const get = (v) => getDocs(query(collection(db, "coupons"), where("customerId", "==", v)));
+    const usedSnap = await getDocs(query(collection(db, "couponRedemptions"), where("customerId", "==", u.uid)));
+    const usedIds = new Set(usedSnap.docs.map(d => d.data().couponId));
     const docs = [...(await get(u.uid)).docs, ...(await get(null)).docs];
-    coupons = docs.map(d => ({ code: d.id, ...d.data() }))
-      .filter(c => !c.expiresAt || c.expiresAt.toDate() > new Date());
+    coupons = docs.map(d => ({ id: d.id, code: d.data().code || d.id, ...d.data() }))
+      .filter(c => !usedIds.has(c.id) && (!c.expiresAt || c.expiresAt.toDate() > new Date()));
     openPage("My Rewards", coupons.map((c, i) =>
-      card(esc(c.code) + " · ₹" + c.off + " off", c.expiresAt ? "Until " + c.expiresAt.toDate().toLocaleString() : "No time limit") +
+      card(esc(c.code) + " · ₹" + c.off + " off", (c.expiresAt ? "Until " + c.expiresAt.toDate().toLocaleString("en-IN") : "No time limit") + " · Single use") +
       btn("Use this coupon", "useCoupon", "btn-primary", i)).join("")
-      || empty("🏆", "No rewards yet", "Your coupons will appear here."));
+      || empty("🏆", "No rewards available", "New coupons will appear here."));
   } catch (e) { fail(e); }
 }
 
 ACTIONS.useCoupon = (i) => {
   const c = coupons[i];
-  state.coupon = { off: c.off, until: c.expiresAt ? c.expiresAt.toDate().getTime() : Infinity };
+  if (!c) return;
+  state.coupon = { id: c.id, code: c.code, off: c.off, until: c.expiresAt ? c.expiresAt.toDate().getTime() : Infinity };
   closePage();
   update();
-  toast(c.code + " applied");
+  toast(c.code + " applied (single use)");
 };
 
 window.addEventListener("click", (e) => {
@@ -554,9 +740,7 @@ window.addEventListener("submit", async (e) => {
 getRedirectResult(auth).catch((e) => showGoogleLogin(friendlyAuthError(e)));
 
 onAuthStateChanged(auth, async (u) => {
-  stopBookings?.(); stopBookings = null;
-  stopOtp?.(); stopOtp = null; otpId = ""; otp = "";
-  stopMsgs?.(); stopMsgs = null;
+  clearListeners();
   verifiedPhone = "";
 
   if (!isRealUser(u)) {
