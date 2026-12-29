@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>RIDEZA – Your City. Your Ride.</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}</style>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ICONS -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-ride" viewBox="0 0 24 24"><path d="M12 3l7 17-7-4-7 4z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.5 7-12a7 7 0 10-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="10" r="2.500"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S3 14.500 3 8.500A4.500 4.500 0 0112 6a4.500 4.500 0 019 2.500C21 14.500 12 20 12 20z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4zM10 21h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.800 5.700 6.200.9-4.500 4.400 1 6.200-5.500-2.900-5.500 2.900 1-6.200L3 9.600l6.200-.9z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9a2.500 2.500 0 115 0c0 2-2.500 2-2.500 4M12 17h.01"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C9 7 7 3 9.500 3S12 7 12 7s0-4 2.500-4S15 7 12 7z"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0zM8 6H4c0 3 2 4 4 4M16 6h4c0 3-2 4-4 4M12 13v5M8 21h8"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></symbol>
+</svg>
+
+<main id="app">
+
+  <!-- RIDE SCREEN -->
+  <section id="screen-ride" class="screen active">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">R</span>
+        <div><h1>RIDEZA</h1><p>Your City. Your Ride.</p></div>
+      </div>
+      <button class="icon-btn" data-page="notifications" aria-label="Notifications"><svg class="i"><use href="#i-bell"/></svg></button>
+    </header>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+      <button id="btn-sos" class="sos-btn">SOS</button>
+      <button id="btn-locate" class="fab" aria-label="Use my location"><svg class="i"><use href="#i-target"/></svg></button>
+    </div>
+
+    <div class="sheet">
+      <span class="handle"></span>
+      <h2>Where are you going?</h2>
+
+      <div class="route-card">
+        <button class="route-row" id="btn-pickup">
+          <span class="dot pickup"></span>
+          <span class="route-text"><small>PICKUP</small><strong id="pickup-label">Choose pickup location</strong></span>
+          <svg class="i"><use href="#i-next"/></svg>
+        </button>
+        <button class="route-row" id="btn-drop">
+          <span class="dot drop"></span>
+          <span class="route-text"><small>DESTINATION</small><strong id="drop-label">Search destination</strong></span>
+          <svg class="i"><use href="#i-search"/></svg>
+        </button>
+      </div>
+
+      <div class="section-head"><h3>Favourites</h3></div>
+      <div id="favourites" class="chips"></div>
+
+      <div class="section-head"><h3>Recent destinations</h3></div>
+      <div id="recents" class="list"></div>
+
+      <div class="section-head"><h3>Choose your ride</h3></div>
+      <div id="vehicles" class="vehicles"></div>
+
+      <div id="trip-summary" class="trip-summary" hidden></div>
+
+      <div class="section-head"><h3>Payment</h3></div>
+      <div class="pay-options">
+        <label class="pay">
+          <input type="radio" name="payment" value="cash" checked>
+          <span><svg class="i"><use href="#i-card"/></svg>Cash</span>
+        </label>
+        <label class="pay">
+          <input type="radio" name="payment" value="upi">
+          <span><svg class="i"><use href="#i-card"/></svg>UPI</span>
+        </label>
+      </div>
+
+      <button id="btn-book" class="btn btn-primary" disabled>Select destination and ride</button>
+    </div>
+  </section>
+
+  <!-- PROFILE SCREEN -->
+  <section id="screen-profile" class="screen">
+    <div class="profile-hero">
+      <h2>My Profile</h2>
+      <div class="profile-card">
+        <div id="avatar" class="avatar"><svg class="i"><use href="#i-user"/></svg></div>
+        <div class="profile-info">
+          <strong id="profile-name">Guest user</strong>
+          <span id="profile-phone">Add your mobile number</span>
+        </div>
+        <button class="btn-small" data-page="edit-profile">Edit</button>
+      </div>
+    </div>
+
+    <nav class="menu">
+      <button data-page="rating"><svg class="i"><use href="#i-star"/></svg><span>My Rating</span></button>
+      <button data-page="help"><svg class="i"><use href="#i-help"/></svg><span>Help &amp; Support</span></button>
+      <button data-page="payments"><svg class="i"><use href="#i-card"/></svg><span>Payment Methods</span></button>
+      <button data-page="rides"><svg class="i"><use href="#i-clock"/></svg><span>My Rides</span></button>
+      <button data-page="safety"><svg class="i"><use href="#i-shield"/></svg><span>Safety</span></button>
+      <button data-page="refer"><svg class="i"><use href="#i-gift"/></svg><span>Refer and Earn</span></button>
+      <button data-page="rewards"><svg class="i"><use href="#i-trophy"/></svg><span>My Rewards</span></button>
+      <button data-page="notifications"><svg class="i"><use href="#i-bell"/></svg><span>Notifications</span></button>
+      <button data-page="settings"><svg class="i"><use href="#i-gear"/></svg><span>Settings</span></button>
+      <button data-page="privacy"><svg class="i"><use href="#i-lock"/></svg><span>Privacy Policy</span></button>
+      <button data-page="terms"><svg class="i"><use href="#i-doc"/></svg><span>Terms and Conditions</span></button>
+      <button data-page="logout"><svg class="i"><use href="#i-logout"/></svg><span>Logout</span></button>
+      <button data-page="delete" class="danger"><svg class="i"><use href="#i-trash"/></svg><span>Delete Account</span></button>
+    </nav>
+    <p class="version">RIDEZA · Vikarabad · v1.0</p>
+  </section>
+</main>
+
+<!-- SUB PAGES AND BOOKING SCREENS -->
+<section id="page" class="page" aria-hidden="true">
+  <header class="page-head">
+    <button id="page-back" class="icon-btn" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></button>
+    <h2 id="page-title">Page</h2>
+  </header>
+  <div id="page-body" class="page-body"></div>
+</section>
+
+<!-- BOTTOM NAV -->
+<nav class="bottom-nav">
+  <button class="nav-btn active" data-screen="ride"><svg class="i"><use href="#i-ride"/></svg><span>Ride</span></button>
+  <button class="nav-btn" data-screen="profile"><svg class="i"><use href="#i-user"/></svg><span>Profile</span></button>
+</nav>
+
+<!-- POPUP AND TOAST -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-box" id="modal-box" role="dialog" aria-modal="true"></div>
+</div>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script type="module" src="live-booking.js"></script>
+</body>
+</html>
