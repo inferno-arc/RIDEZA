@@ -88,7 +88,7 @@ const cleanPhone = (v) => {
 };
 const isRealUser = (u) => !!(u && !u.isAnonymous);
 
-/* ===== Live Rider Marker on Leaflet Map ===== */
+/* ===== Live Rider Marker on Leaflet Map (smooth — only auto-zooms once) ===== */
 function updateRiderMarker(b) {
   if (typeof map === "undefined" || !map || !window.L) return;
   if (!b || !b.riderLoc || !["Rider assigned", "Ride started"].includes(b.status)) {
@@ -97,7 +97,9 @@ function updateRiderMarker(b) {
   }
   const ico = { Bike: "🏍️", Auto: "🛺", Car: "🚕" }[b.vehicle] || "🏍️";
   const ll = [b.riderLoc.lat, b.riderLoc.lng];
+  let isNew = false;
   if (!riderMarker) {
+    isNew = true;
     riderMarker = L.marker(ll, {
       icon: L.divIcon({ className: "", html: `<div class="rz-rider-pin">${ico}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] })
     }).addTo(map);
@@ -105,7 +107,7 @@ function updateRiderMarker(b) {
     riderMarker.setLatLng(ll);
   }
   const target = b.status === "Ride started" ? b.dropPoint : b.pickupPoint;
-  if (target?.lat != null && target?.lng != null) {
+  if (isNew && target?.lat != null && target?.lng != null) {
     try { map.fitBounds([ll, [target.lat, target.lng]], { padding: [50, 50], maxZoom: 16 }); } catch {}
   }
 }
