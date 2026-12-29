@@ -9,13 +9,11 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#5b3df5",
-  "theme_color": "#5b3df5",
+  "background_color": "#562ce0",
+  "theme_color": "#562ce0",
   "categories": ["travel", "navigation", "transportation"],
   "icons": [
-    { "src": "./IMG_user-icon-192_png_20261230_001902.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "./IMG_user-icon-192_png_20261230_001902.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "./IMG_user-icon-512_png_20261230_001905.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./IMG_user-icon-512_png_20261230_001905.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "./IMG_RIDEZA_User_Logo_20261230_023646.jpg", "sizes": "1024x1024", "type": "image/jpeg", "purpose": "any" },
+    { "src": "./IMG_RIDEZA_User_Logo_20261230_023646.jpg", "sizes": "1024x1024", "type": "image/jpeg", "purpose": "maskable" }
   ]
 }
