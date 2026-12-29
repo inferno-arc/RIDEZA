@@ -39,10 +39,20 @@ let list = [], view = null, last = "", shown = "", otp = "", otpId = "";
 let stopBookings = null, stopOtp = null, stopMsgs = null, busy = false;
 let msgs = [], latest = 0, coupons = [], verifiedPhone = "";
 
+/* Make secondary buttons clearly visible in dark mode + star button row */
+document.head.insertAdjacentHTML("beforeend", `<style>
+body.dark .btn-light{background:#26283d;color:#f2f2f8}
+.rate-row{display:flex;gap:6px;margin-top:10px}
+.rate-row .btn{margin-top:0;padding:12px 0;font-size:14px;flex:1}
+.btn-row{display:flex;gap:8px;margin-top:8px}
+.btn-row .btn{margin-top:0}
+</style>`);
+
 const age = (b) => Date.now() - (b.createdAt?.toMillis() ?? Date.now());
 const label = (b) => b.status === "Searching" && age(b) >= 600000 ? "Not accepted" : b.status;
 const active = () => list.find(b => OPEN.includes(label(b)));
-const info = (b) => card(label(b), esc(b.pickup) + " → " + esc(b.drop) + " · ₹" + b.fare + " · " + esc(b.payment || "Cash"));
+const info = (b) => card(label(b), esc(b.pickup) + " → " + esc(b.drop) + " · ₹" + b.fare + " · " + esc(b.payment || "Cash") + (b.rating ? " · ★ " + b.rating : ""));
+const fmtWhen = (t) => t?.toDate ? t.toDate().toLocaleString("en-IN") : "";
 const fail = (e) => toast("Error: " + (e.code || e.message));
 const cleanPhone = (v) => {
   const d = String(v ?? "").replace(/\D/g, "").slice(-10);
@@ -170,6 +180,100 @@ ACTIONS.doLogout = async () => {
   toast("Logged out");
 };
 
+/* ===== Saved Places (Home, Work + all ♡ saved destinations) ===== */
+function showSavedPlaces() {
+  const hw = ["Home", "Work"].map(k => {
+    const p = store.get("place_" + k, null);
+    return card(k, p ? esc(p.name) : "Not saved. Choose a destination on the Ride screen first.") +
+      `<div class="btn-row">
+        ${p ? btn("Ride to " + k, "goPlace", "btn-primary", k) : ""}
+        ${p ? btn("Remove", "delPlace", "btn-light", k) : ""}
+      </div>` +
+      btn("Save current destination as " + k, "savePlace", "btn-light", k);
+  }).join("");
+
+  const favs = store.get("favs", []);
+  const favHtml = `<div class="section-head"><h3>Saved destinations (${favs.length})</h3></div>` +
+    (favs.length
+      ? favs.map((f, i) =>
+          card(esc(f.label), esc(f.name || f.label)) +
+          `<div class="btn-row">
+            ${btn("Ride here", "goFav", "btn-primary", i)}
+            ${btn("Remove", "delFav", "btn-light", i)}
+          </div>`).join("")
+      : card("No saved destinations yet", "Choose a route on the Ride screen and tap ♡ Save destination."));
+
+  openPage("Saved Places", hw + favHtml);
+}
+
+ACTIONS.saveFav = () => {
+  const d = state.drop;
+  if (!d) return toast("Choose a destination first");
+  const lbl = d.name.split(",")[0].trim();
+  const favs = store.get("favs", []).filter(f => f.label !== lbl);
+  store.set("favs", [{ label: lbl, name: d.name, lat: d.lat, lng: d.lng }, ...favs].slice(0, 10));
+  renderPlaces();
+  toast("Saved to Saved Places");
+};
+ACTIONS.goFav = (i) => {
+  const f = store.get("favs", [])[i];
+  if (!f) return;
+  closePage();
+  $('[data-screen="ride"]').click();
+  setPlace("drop", { name: f.name || f.label, lat: f.lat, lng: f.lng });
+};
+ACTIONS.delFav = (i) => {
+  const favs = store.get("favs", []).filter((_, idx) => idx !== Number(i));
+  store.set("favs", favs);
+  renderPlaces();
+  showSavedPlaces();
+  toast("Removed");
+};
+ACTIONS.savePlace = (k) => {
+  if (!state.drop) return toast("Choose a destination on the Ride screen first");
+  store.set("place_" + k, state.drop);
+  showSavedPlaces();
+  toast(k + " saved");
+};
+ACTIONS.delPlace = (k) => {
+  localStorage.removeItem("rz_place_" + k);
+  showSavedPlaces();
+  toast(k + " removed");
+};
+
+/* ===== Rating helper (real Firestore bookings) ===== */
+function rateCardHtml(b) {
+  return card(
+    "Rate your rider" + (b.driverName ? " · " + esc(b.driverName) : ""),
+    esc(b.pickup) + " → " + esc(b.drop) + " · ₹" + b.fare +
+    `<div class="rate-row">${[1, 2, 3, 4, 5].map(n => btn(n + " ★", "rateRide", "btn-light", b.id + ":" + n)).join("")}</div>`
+  );
+}
+
+function buildRatingPage() {
+  const unrated = list.filter(x => x.status === "Completed" && !x.rating);
+  const rated = list.filter(x => Number(x.rating) >= 1 && Number(x.rating) <= 5);
+  const avg = rated.length ? (rated.reduce((s, b) => s + Number(b.rating), 0) / rated.length).toFixed(1) : "";
+
+  let html = "";
+  if (unrated.length) {
+    html += `<div class="section-head"><h3>Pending ratings (${unrated.length})</h3></div>` +
+      unrated.map(rateCardHtml).join("");
+  }
+  if (rated.length) {
+    html += card("Average rating you gave", `★ ${avg} from ${rated.length} completed ride${rated.length === 1 ? "" : "s"}`) +
+      `<div class="section-head"><h3>Rated rides</h3></div>` +
+      rated.map(b => card(
+        "★".repeat(Number(b.rating)) + "☆".repeat(5 - Number(b.rating)) + ` (${b.rating}/5)` +
+          (b.driverName ? " · " + esc(b.driverName) : ""),
+        esc(b.pickup) + " → " + esc(b.drop) + " · ₹" + b.fare + (b.completedAt ? "<br>" + fmtWhen(b.completedAt) : "")
+      )).join("");
+  } else if (!unrated.length) {
+    html += empty("⭐", "No ratings yet", "Complete a ride to rate your rider.");
+  }
+  return html;
+}
+
 /* ===== Live ride card on the home page ===== */
 const live = document.createElement("div");
 document.querySelector("#screen-ride .sheet h2").before(live);
@@ -251,10 +355,13 @@ function draw() {
   if (view === "rides")
     openPage("My Rides", (b ? btn("View current ride", "currentRide") : "") +
       (list.map(info).join("") || empty("🧾", "No rides", "Your bookings will appear here.")));
+  if (view === "rating") {
+    openPage("My Rating", buildRatingPage());
+    return;
+  }
   const unrated = list.find(x => x.status === "Completed" && !x.rating);
   if (unrated && (view === "booking" || view === "rides"))
-    $("#page-body").insertAdjacentHTML("afterbegin", card("Rate your rider",
-      [1, 2, 3, 4, 5].map(n => btn(n + " ★", "rateRide", "btn-light", unrated.id + ":" + n)).join("")));
+    $("#page-body").insertAdjacentHTML("afterbegin", rateCardHtml(unrated));
 }
 function show(name) { view = name; draw(); }
 
@@ -327,7 +434,7 @@ ACTIONS.cancelWhy = (reason) => {
 ACTIONS.rateRide = (arg) => {
   const [id, n] = arg.split(":");
   updateDoc(doc(db, "bookings", id), { rating: Number(n) })
-    .then(() => toast("Thanks for rating"))
+    .then(() => toast("Thanks for rating!"))
     .catch(e => toast("Could not rate: " + e.code));
 };
 
@@ -347,6 +454,8 @@ ACTIONS.flow = (name) => name === "searching" ? book() : oldFlow(name);
 const oldPage = showPage;
 showPage = (name) => {
   if (name === "rides") return show("rides");
+  if (name === "rating") return show("rating");
+  if (name === "places") return showSavedPlaces();
   if (name === "logout") return modal(`<h3>Logout</h3><p>Do you want to logout?</p>
     ${btn("Logout", "doLogout", "btn-danger")}${btn("Cancel", "closeModal", "btn-light")}`);
   oldPage(name);
@@ -415,10 +524,13 @@ ACTIONS.useCoupon = (i) => {
 
 window.addEventListener("click", (e) => {
   const page = e.target.closest("[data-page]")?.dataset.page;
-  if (page !== "notifications" && page !== "rewards") return;
+  if (page !== "notifications" && page !== "rewards" && page !== "rating" && page !== "places") return;
   e.stopImmediatePropagation();
   view = null;
-  page === "rewards" ? showRewards() : showNotes();
+  if (page === "rewards") return showRewards();
+  if (page === "rating") return show("rating");
+  if (page === "places") return showSavedPlaces();
+  showNotes();
 }, true);
 
 /* ===== Complaints go to admin ===== */
