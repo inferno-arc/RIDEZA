@@ -431,13 +431,6 @@ body.dark .vehicle.selected .vehicle-art{background:#1a1b29}
 body.dark .toast{background:#35374f}
 </style>`);
 
-/* Splash */
-document.body.insertAdjacentHTML("beforeend", `<div class="splash" id="splash"><b>RIDEZA</b><p>Your City. Your Ride.</p></div>`);
-setTimeout(() => {
-  $("#splash").classList.add("hide");
-  setTimeout(() => $("#splash").remove(), 500);
-}, 1400);
-
 /* Offline warning */
 function netStatus() {
   $("#offline")?.remove();
