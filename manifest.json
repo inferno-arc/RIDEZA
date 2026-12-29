@@ -1,7 +1,7 @@
 {
   "name": "RIDEZA – Your City. Your Ride.",
   "short_name": "RIDEZA",
-  "start_url": "./index.html",
+  "start_url": "https://inferno-arc.github.io/RIDEZA/",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
@@ -9,10 +9,18 @@
   "theme_color": "#5b3df5",
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='44' fill='%235b3df5'/><text x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='112' font-weight='800' fill='white'>R</text></svg>",
+      "src": "data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'&gt;&lt;rect width='192' height='192' rx='44' fill='%235b3df5'/&gt;&lt;text x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='112' font-weight='800' fill='white'&gt;R&lt;/text&gt;&lt;/svg&gt;",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "description": "Local rides made simple. Book bikes, autos and cars with RIDEZA. Enjoy convenient and reliable local transportation.",
+  "id": "https://inferno-arc.github.io/RIDEZA/",
+  "dir": "ltr",
+  "lang": "en",
+  "categories": [
+    "navigation",
+    "travel"
   ]
 }
