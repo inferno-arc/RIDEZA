@@ -1,4 +1,4 @@
-const CACHE = "rideza-user-v2";
+const CACHE = "rideza-user-v3";
 const ASSETS = ["./", "./index.html", "./style.css", "./data.js", "./app.js", "./live-booking.js", "./manifest.json"];
 
 self.addEventListener("install", (e) => {
